@@ -12,10 +12,6 @@ Otwiera klub VYB z misji *Headliners* w swobodnej rozgrywce GTA VI: z tłumem, p
 - **Mapa:** ikona klubu z oryginalną nazwą i opisem z gry
 - **Zasady:** w środku nie da się biegać, skakać ani wyciągać broni
 
-![Ta sama sala chwilę później, na niebiesko](docs/club-blue.jpg)
-
-![Ikona i karta klubu na mapie](docs/map-card.jpg)
-
 ## Wymagania
 
 Mod powstał i był sprawdzany tylko na tych wersjach, na jednym komputerze z Linuksem:

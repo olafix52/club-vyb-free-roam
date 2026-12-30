@@ -12,10 +12,6 @@ Opens Club VYB from the *Headliners* mission in free roam in GTA VI, with a crow
 - **Map:** the club's icon with the game's own name and description
 - **Rules:** no running, jumping or weapons inside
 
-![The same room a moment later, in blue](docs/club-blue.jpg)
-
-![The club's icon and card on the map, in the Polish version of the game](docs/map-card.jpg)
-
 ## Requirements
 
 Developed and tested only with these versions, on one Linux computer:
