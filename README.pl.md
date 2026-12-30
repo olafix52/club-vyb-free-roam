@@ -4,11 +4,17 @@
 
 Otwiera klub VYB z misji *Headliners* w swobodnej rozgrywce GTA VI: z tłumem, pokazem świateł i setami DJ-a Steviego J.
 
+![Pełny parkiet klubu VYB w czerwonym świetle, świecą filary i schody](docs/club-red.jpg)
+
 - **Światła:** ekrany LED, schody, filary, sufit, lampy i dym zmieniają kolor razem, tak jak w misji
 - **Tłum:** goście na miejscach z misji, DJ za konsolą, działający bar
 - **Muzyka:** około 40 minut DJ-a Steviego J, słyszalne od strony konsoli (wycinane z Twoich plików gry)
 - **Mapa:** ikona klubu z oryginalną nazwą i opisem z gry
 - **Zasady:** w środku nie da się biegać, skakać ani wyciągać broni
+
+![Ta sama sala chwilę później, na niebiesko](docs/club-blue.jpg)
+
+![Ikona i karta klubu na mapie](docs/map-card.jpg)
 
 ## Wymagania
 

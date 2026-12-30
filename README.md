@@ -4,11 +4,17 @@
 
 Opens Club VYB from the *Headliners* mission in free roam in GTA VI, with a crowd, a lightshow and DJ Stevie J's sets.
 
+![The full dance floor of Club VYB in red light, pillars and stairs lit](docs/club-red.jpg)
+
 - **Lights:** LED screens, stairs, pillars, ceiling, lamps and fog change colour together, as in the mission
 - **Crowd:** guests on the mission's own spots, the DJ at his desk, working bar staff
 - **Music:** about 40 minutes of DJ Stevie J, heard from the DJ booth (extracted from your own game files)
 - **Map:** the club's icon with the game's own name and description
 - **Rules:** no running, jumping or weapons inside
+
+![The same room a moment later, in blue](docs/club-blue.jpg)
+
+![The club's icon and card on the map, in the Polish version of the game](docs/map-card.jpg)
 
 ## Requirements
 
