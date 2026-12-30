@@ -1,7 +1,5 @@
 # Club VYB (Free Roam)
 
-*[Polska wersja](README.pl.md)*
-
 Opens Club VYB from the *Headliners* mission in free roam in GTA VI, with a crowd, a lightshow and DJ Stevie J's sets.
 
 ![The full dance floor of Club VYB in red light, pillars and stairs lit](docs/club-red.jpg)
