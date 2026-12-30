@@ -1,0 +1,8 @@
+target/
+dist/
+*.so
+*.opus
+*.wav
+*.awc
+*.log
+*.png
