@@ -10,5 +10,6 @@ mkdir -p "$mods/club-vyb-screens" "$mods/.pengvin/data/vise/user-scripts"
 cp plugin/target/release/libclub_vyb_screens.so plugin/mod.toml "$mods/club-vyb-screens/"
 cp scripts/*.luau "$mods/.pengvin/data/vise/user-scripts/"
 cp README.md README.pl.md LICENSE tools/extract-music.sh dist/pack/
-(cd dist/pack && python3 -m zipfile -c ../club-vyb-free-roam.zip mods README.md README.pl.md LICENSE extract-music.sh)
+cp -r docs dist/pack/
+(cd dist/pack && python3 -m zipfile -c ../club-vyb-free-roam.zip mods README.md README.pl.md LICENSE extract-music.sh docs)
 echo "dist/club-vyb-free-roam.zip"

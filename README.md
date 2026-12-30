@@ -43,6 +43,13 @@ VISE menu → **Club VYB (Free Roam)**: crowd size, light presets, brightness, m
 
 **Before you play the *Headliners* mission, turn off "Headliners Party Guests".**
 
+## Documentation
+
+- [Player's guide](docs/guide.md): every menu item, the *Headliners* mission, troubleshooting
+- [The club](docs/club.md): rooms, doors, lights, screens, crowd and music in the game files
+- [How it works](docs/how-it-works.md): the scripts, the plugin and how they talk to each other
+- [Development](docs/development.md): building, testing, known traps, new game versions
+
 ## Known limits
 
 - A full club is heavy: about 43 FPS on the test computer.

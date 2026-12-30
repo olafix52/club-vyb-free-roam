@@ -45,6 +45,10 @@ Menu VISE → **Club VYB (Free Roam)**: wielkość tłumu, zestawy świateł, ja
 
 **Zanim zagrasz misję *Headliners*, wyłącz opcję „Headliners Party Guests”.**
 
+## Dokumentacja
+
+Pełna dokumentacja jest po angielsku: [spis stron](docs/README.md).
+
 ## Ograniczenia
 
 - Pełny klub mocno obciąża komputer: na testowym było ok. 43 FPS.
