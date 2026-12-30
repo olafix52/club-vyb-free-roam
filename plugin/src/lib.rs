@@ -321,8 +321,40 @@ const RVA_BLIP_PLACE: usize = 0x02f6_a7c0;
 const PRO_BLIP_PLACE: [u8; 16] = [
     0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x55, 0x53, 0x48, 0x83, 0xec, 0x48,
 ];
-/// `Place* (u32 hash)`: a plain search of the game's list of places, null when it is not there.
-const RVA_GET_PLACE: usize = 0x02f0_4fe0;
+/// The game's hash table of places: group count (u32, power of two), then the groups (pointer).
+/// Group = 16 control bytes + 16 slots of { u32 hash, 4 bytes, place }.
+const RVA_PLACES: usize = 0x09e2_5070;
+const PLACE_GROUP: usize = 0xd10;
+const PLACE_SLOT: usize = 0xd0;
+
+/// Same search as the game's own (RVA 0x2F04FE0), but read only. Do NOT call that function from the
+/// blip hook: with that call the club's pillars never got pinned on a fresh start (0 of 4, without it 4 of 4).
+fn find_place(host: &Host, hash: u32) -> Option<usize> {
+    let groups = host.read_u32(host.base + RVA_PLACES)?;
+    let table = host.read_u64(host.base + RVA_PLACES + 8)? as usize;
+    if !groups.is_power_of_two() || table == 0 {
+        return None;
+    }
+    let mut group = (hash >> 7) & (groups - 1);
+    for _ in 0..groups.min(64) {
+        let at = table + group as usize * PLACE_GROUP;
+        let mut control = [0u8; 16];
+        if !host.read(at, &mut control) {
+            return None;
+        }
+        for (i, c) in control.iter().enumerate() {
+            let slot = at + 16 + i * PLACE_SLOT;
+            if u32::from(*c) == hash & 0x7f && host.read_u32(slot) == Some(hash) {
+                return Some(slot + 8);
+            }
+        }
+        if control.contains(&0x80) {
+            return None;
+        }
+        group = (group + 1) & (groups - 1);
+    }
+    None
+}
 static MAP_BLIP: AtomicU32 = AtomicU32::new(0);
 thread_local! {
     static BLIP_PLACE_OUT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
@@ -344,17 +376,8 @@ unsafe extern "win64" fn after_blip_place(_regs_ptr: *mut RegsEx) {
     }
     run_guarded(|st| {
         // Callers use the place without a null check, so answer only while VYB is loaded with its icon records.
-        let Some(call) = st.call_win64 else { return };
-        let args = [VYB_PLACE as u64];
-        let (mut place, mut exc) = (0u64, 0u32);
-        let ok = unsafe { call(st.host.base + RVA_GET_PLACE, args.as_ptr(), 1, &mut place, &mut exc) };
-        let place = place as usize;
-        if !ok
-            || exc != 0
-            || place == 0
-            || st.host.read_u32(place + 0x4c).unwrap_or(0) == 0
-            || st.host.read_u64(place + 0x50).unwrap_or(0) == 0
-        {
+        let Some(place) = find_place(&st.host, VYB_PLACE) else { return };
+        if st.host.read_u32(place + 0x4c).unwrap_or(0) == 0 || st.host.read_u64(place + 0x50).unwrap_or(0) == 0 {
             return;
         }
         // SAFETY: the game has just written its answer through this pointer.

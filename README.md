@@ -18,7 +18,7 @@ Developed and tested only with these versions, on one Linux computer:
 |---|---|
 | Game | 1.0.2.1 |
 | [PengVIn](https://iris.radicle.network/z2K8fticzSEZb5PF9YDFk2GHY3V3b) | mod ABI 2.5 |
-| VISE | 1.2.1-pengvin.1, turned on in PengVIn |
+| VISE | 1.2.2-pengvin.2, turned on in PengVIn |
 | For the music | [vicerpf](https://github.com/0x000NULL/vicerpf) 0.3.3 and ffmpeg with libopus |
 
 The plugin uses fixed addresses of game version 1.0.2.1. With any other version it stays off, so the club stays dark; other versions are not supported.

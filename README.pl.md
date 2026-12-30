@@ -18,7 +18,7 @@ Mod powstał i był sprawdzany tylko na tych wersjach, na jednym komputerze z Li
 |---|---|
 | Gra | 1.0.2.1 |
 | [PengVIn](https://iris.radicle.network/z2K8fticzSEZb5PF9YDFk2GHY3V3b) | ABI modów 2.5 |
-| VISE | 1.2.1-pengvin.1, włączone w PengVIn |
+| VISE | 1.2.2-pengvin.2, włączone w PengVIn |
 | Do muzyki | [vicerpf](https://github.com/0x000NULL/vicerpf) 0.3.3 i ffmpeg z libopus |
 
 Wtyczka używa stałych adresów z wersji gry 1.0.2.1. Przy innej wersji się nie włącza, więc klub pozostaje ciemny; inne wersje nie są obsługiwane.
