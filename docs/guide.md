@@ -35,7 +35,7 @@ Pillars, screens and stairs go dark for a moment in the rhythm of the show. That
 
 ## Settings
 
-The switches are on the mod's page in PengVIn's mod settings. All are on by default, and PengVIn saves them.
+The switches are in the pause menu: **Settings > PengVIn > Mods**. All are on by default, and PengVIn saves them.
 
 | Switch | What it does |
 |---|---|

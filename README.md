@@ -29,7 +29,7 @@ To build it yourself, see [Development](docs/development.md).
 
 ## Settings
 
-The mod has a page in PengVIn's mod settings, with a switch for each part (doors, furniture, show, screens, smoke, crowd) and teleports. See the [player's guide](docs/guide.md#settings).
+In the pause menu, under **Settings > PengVIn > Mods**, the mod has a switch for each part (doors, furniture, show, screens, smoke, crowd) and teleports. See the [player's guide](docs/guide.md#settings).
 
 **Turn the mod off before you play the *Headliners* mission.** It has not been tested in the mission.
 
