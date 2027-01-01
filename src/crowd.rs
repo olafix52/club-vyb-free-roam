@@ -3,7 +3,9 @@
 //!
 //! Guests are never deleted here: deleting one stops the game with an engine assert. The points only stop making new
 //! guests; the game removes the present ones once the player cannot see the room, and the points go after them.
+//! `crowd_places` knows which points are the mod's own.
 use super::State;
+use super::crowd_places::{Game, Handle, Places};
 use super::crowd_points::{KEPT_EMPTY, PARTY_STATES, POINTS};
 use super::drive::{Natives, due, joaat};
 use super::room::xyz;
@@ -41,7 +43,8 @@ const FILLS: u32 = 4;
 const EMPTY_MS: u64 = 2_000;
 const BOOTH_MS: u64 = 500;
 
-/// Who asks for the map states, as in the mission.
+/// Who asks for the map states. The mission has a name of its own (`clublaunchparty`), so its requests stay when
+/// these are taken back.
 const ASKER: u32 = 1_532_948_478;
 const GROUPS: [u32; 5] = [
     joaat("sb_01_nightclub_base"),
@@ -51,10 +54,8 @@ const GROUPS: [u32; 5] = [
     joaat("vyb_launch_party_nies"),
 ];
 
-type Handle = [u64; 2];
-
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Zone {
+pub enum Zone {
     Hall,
     Foyer,
 }
@@ -98,7 +99,10 @@ pub struct Crowd {
     fills: u32,
     refreshed: bool,
     zone: Option<Zone>,
-    points: Vec<(Handle, Zone)>,
+    places: Places,
+    sweep_at: u64,
+    /// A point that would not go is logged once.
+    stuck: bool,
     look_at: u64,
     booth_at: u64,
     groups: bool,
@@ -109,7 +113,7 @@ fn wanted(now: bool, on: bool, dist: f32) -> bool {
     on && dist <= if now { GO } else { COME }
 }
 
-fn zone_at(x: f32) -> Zone {
+pub fn zone_at(x: f32) -> Zone {
     if x > HALL_X { Zone::Hall } else { Zone::Foyer }
 }
 
@@ -132,7 +136,9 @@ impl Crowd {
             fills: 0,
             refreshed: false,
             zone: None,
-            points: Vec::new(),
+            places: Places::new(),
+            sweep_at: 0,
+            stuck: false,
             look_at: 0,
             booth_at: 0,
             groups: false,
@@ -183,10 +189,9 @@ impl Crowd {
     fn stop(&mut self, st: &State, n: &Natives) {
         self.states(st, n, false);
         self.want = false;
-        for (point, _) in &self.points {
-            n.call(n.point_spawns, &[point[0], point[1], 0]);
-        }
-        st.host.log(&format!("[VYB-CROWD] off: {} points make no more guests", self.points.len()));
+        self.places.rest(n);
+        let (_, resting, _) = self.places.numbers();
+        st.host.log(&format!("[VYB-CROWD] off: {resting} own points make no more guests"));
         self.enter(Phase::Leaving);
     }
 
@@ -215,6 +220,9 @@ impl Crowd {
         if a.dist < COME {
             self.empty_booth(n, now);
         }
+        if matches!(self.phase, Phase::Live | Phase::Fill) && due(now, &mut self.sweep_at, EMPTY_MS) {
+            self.sweep(st, n);
+        }
         match self.phase {
             Phase::Idle => {}
             Phase::Create => self.create(st, n, dt, a),
@@ -226,7 +234,7 @@ impl Crowd {
             }
             Phase::Fill if self.spent >= FILL_MS => {
                 self.fills += 1;
-                let (guests, points) = self.count(n, self.zone);
+                let (guests, points) = self.places.count(n, self.zone);
                 let zone = self.zone;
                 st.host.log(&format!("[VYB-CROWD] {zone:?}: {guests} of {points} places taken (fill {})", self.fills));
                 self.enter(Phase::Live);
@@ -236,9 +244,11 @@ impl Crowd {
             Phase::Live => self.live(n, a),
             Phase::Leaving if self.spent >= EMPTY_MS => {
                 self.spent = 0;
-                if self.count(n, None).0 == 0 {
-                    self.remove_points(st, n);
-                    self.enter(Phase::Idle);
+                if !self.places.any_taken(n) {
+                    self.sweep(st, n);
+                    if self.places.numbers().1 == 0 {
+                        self.enter(Phase::Idle);
+                    }
                 }
             }
             Phase::Leaving => {}
@@ -259,26 +269,20 @@ impl Crowd {
         }
         if self.next == 0 {
             self.states(st, n, self.mission);
-            // points left by an earlier visit are found again below, together with the guests at them
-            self.points.clear();
+            self.places.begin();
         }
         let end = (self.next + POINTS_A_FRAME).min(POINTS.len());
-        for p in &POINTS[self.next..end] {
-            let there = find(n, p.kind, p.at);
-            if p.near && self.mission {
-                if let Some(h) = there {
-                    n.call(n.point_spawns, &[h[0], h[1], 0]);
-                }
-                continue;
-            }
-            let Some(h) = there.or_else(|| make(n, p)) else { continue };
-            n.call(n.point_active, &[h[0], h[1], 1]);
-            n.call(n.point_spawns, &[h[0], h[1], 1]);
-            self.points.push((h, zone_at(p.at[0])));
+        for (i, p) in POINTS.iter().enumerate().take(end).skip(self.next) {
+            self.places.take(n, i, p, !(p.near && self.mission));
         }
         self.next = end;
         if end == POINTS.len() {
-            st.host.log(&format!("[VYB-CROWD] {} of {} points ready", self.points.len(), POINTS.len()));
+            let (used, resting, found) = self.places.numbers();
+            let all = POINTS.len();
+            st.host.log(&format!(
+                "[VYB-CROWD] {} of {all} points ready: {used} own, {found} of others; {resting} own to go",
+                used + found
+            ));
             self.enter(Phase::Live);
         }
     }
@@ -294,20 +298,11 @@ impl Crowd {
         }
         self.spent = 0;
         if zone.is_some() && self.fills < FILLS {
-            let (guests, points) = self.count(n, zone);
+            let (guests, points) = self.places.count(n, zone);
             if needs_guests(guests, points) {
                 self.enter(Phase::Fill);
             }
         }
-    }
-
-    /// Guests at the points, and the points, of one zone or of both.
-    fn count(&self, n: &Natives, zone: Option<Zone>) -> (usize, usize) {
-        let points = self.points.iter().filter(|(_, z)| zone.is_none_or(|want| *z == want));
-        points.fold((0, 0), |(guests, points), (h, _)| {
-            let guest = handle(n.call(n.point_guest, h)).is_some();
-            (guests + guest as usize, points + 1)
-        })
     }
 
     /// The mission's places come with the map states, some seconds after the request, and again when the room
@@ -318,23 +313,24 @@ impl Crowd {
         }
         self.booth_at = if self.phase == Phase::Live { now + BOOTH_MS } else { now };
         for spot in &KEPT_EMPTY {
-            if let Some(h) = find(n, spot.kind, spot.at) {
+            if let Some(h) = n.find(spot.kind, spot.at) {
                 n.call(n.point_spawns, &[h[0], h[1], 0]);
                 n.call(n.point_active, &[h[0], h[1], 0]);
             }
         }
     }
 
-    fn remove_points(&mut self, st: &State, n: &Natives) {
-        let mut left = 0;
-        for (h, _) in &self.points {
-            // takes the place of the number, not the number itself
-            let number = Aligned(*h);
-            n.call(n.point_delete, &[&raw const number as u64]);
-            left += n.yes(n.point_there, h) as u32;
+    /// Deletes the points that are not needed any more.
+    fn sweep(&mut self, st: &State, n: &Natives) {
+        let gone = self.places.sweep(n);
+        let (used, resting, _) = self.places.numbers();
+        if gone > 0 {
+            self.stuck = false;
+            st.host.log(&format!("[VYB-CROWD] {gone} own points deleted, {used} in use, {resting} still to go"));
+        } else if self.phase == Phase::Leaving && resting > 0 && !self.stuck {
+            self.stuck = true;
+            st.host.log(&format!("[VYB-CROWD] {resting} own points do not go, trying again"));
         }
-        st.host.log(&format!("[VYB-CROWD] gone: {} points removed, {left} not", self.points.len()));
-        self.points.clear();
     }
 }
 
@@ -345,15 +341,37 @@ fn handle(answer: Option<[u64; 4]>) -> Option<Handle> {
     answer.map(|r| [r[0], r[1]]).filter(|h| *h != [0, 0])
 }
 
-fn find(n: &Natives, kind: u32, at: [f32; 3]) -> Option<Handle> {
-    let [xy, z] = xyz(at);
-    handle(n.call(n.point_find, &[xy, z, kind as u64, 0.3f32.to_bits() as u64, 0, 0]))
-}
+impl Game for Natives {
+    fn find(&self, kind: u32, at: [f32; 3]) -> Option<Handle> {
+        let [xy, z] = xyz(at);
+        handle(self.call(self.point_find, &[xy, z, kind as u64, 0.3f32.to_bits() as u64, 0, 0]))
+    }
 
-fn make(n: &Natives, p: &Point) -> Option<Handle> {
-    let [xy, z] = xyz(p.at);
-    let turn = p.turn.to_radians().to_bits() as u64;
-    handle(n.call(n.point_make, &[0, 0, p.kind as u64, xy, z, turn, 0, 0, 1]))
+    fn make(&self, p: &Point) -> Option<Handle> {
+        let [xy, z] = xyz(p.at);
+        let turn = p.turn.to_radians().to_bits() as u64;
+        let h = handle(self.call(self.point_make, &[0, 0, p.kind as u64, xy, z, turn, 0, 0, 1]))?;
+        self.call(self.point_active, &[h[0], h[1], 1]);
+        Some(h)
+    }
+
+    fn there(&self, point: &Handle) -> bool {
+        self.yes(self.point_there, point)
+    }
+
+    fn taken(&self, point: &Handle) -> bool {
+        handle(self.call(self.point_guest, point)).is_some()
+    }
+
+    fn spawns(&self, point: &Handle, on: bool) {
+        self.call(self.point_spawns, &[point[0], point[1], on as u64]);
+    }
+
+    fn delete(&self, point: &Handle) {
+        // takes the place of the number, not the number itself
+        let number = Aligned(*point);
+        self.call(self.point_delete, &[&raw const number as u64]);
+    }
 }
 
 #[cfg(test)]

@@ -42,7 +42,7 @@ Judge lights and screens only after a full restart. A running game keeps pinned 
 `.pengvin/logs/club-vyb-screens.log` in the mods folder. A good visit looks like this (shortened):
 
 ```
-club-vyb-screens v2.0.0: installed 4/4 hooks | BlipPlace=OK UpdateMovie=OK NewMeshLight=OK DrawMeshLight=OK
+club-vyb-screens v2.0.1: installed 4/4 hooks | BlipPlace=OK UpdateMovie=OK NewMeshLight=OK DrawMeshLight=OK
 [VYB-MAP] club icon 173057
 [VYB-ROOM] screens pinned 14/14 (try 1)
 [VYB-ROOM] ready for the show
@@ -50,7 +50,7 @@ club-vyb-screens v2.0.0: installed 4/4 hooks | BlipPlace=OK UpdateMovie=OK NewMe
 [VYB-SCREEN] pin=422 ... bound                     (14 such lines)
 [VYB-DJ] at his desk (made by the plugin)
 [VYB-CROWD] map states of the party on: 8/8
-[VYB-CROWD] 76 of 334 points ready
+[VYB-CROWD] 76 of 334 points ready: 76 own, 0 of others; 0 own to go
 [VYB-SHOW] DJ set: Main Club Set
 [VYB-SHOW] Loading -> Party after 12162 ms
 ```
@@ -67,8 +67,8 @@ Before a release, on a **fresh start of the game**:
 4. Screens, stairs, pillars and ceiling follow the show. Take several screenshots: in a single one the lights may be in their dark moment.
 5. There is one DJ, he moves, and the hall and the upper level are full.
 6. Running, jumping and weapons are blocked inside and work again outside.
-7. Go at least 100 m away, wait for `points removed` in the log, come back: everything starts again, with the other set and one DJ.
-8. Turn the guests off and on in the settings.
+7. Go at least 100 m away, wait for `own points deleted, 0 in use, 0 still to go` in the log, come back: everything starts again, with the other set and one DJ.
+8. Turn the guests off and on in the settings, and *Headliners guests* too, once quickly and once slowly. The log must never count more than 334 own points.
 
 Restart and repeat. Some mistakes show only on some starts.
 
@@ -100,6 +100,7 @@ Each of these cost us a crash or a long search.
 - If a clip does not exist but its dictionary does, the person stands in a T-pose.
 - Headings are in radians in this version.
 - Without `INSTANTLY_FILL_PED_POPULATION` after the refresh, the hall fills up only slowly or not at all.
+- Delete only scenario points that the mod has made, and never forget one that still exists.
 - About 386 scenario points can exist at the same time. Further ones are silently not created.
 
 **Lights**
@@ -124,6 +125,6 @@ Everything else uses names and hashes, so more of it should survive an update. C
 ## Ideas
 
 - Let the smoke's own colour, now always pink, follow the show.
-- Send the guests away too while the *Headliners* mission is loaded.
+- Try the mod in the *Headliners* mission.
 
 Contributions are welcome under the license of the project, GPL-3.0-or-later. Please do not add game files, music or keys.

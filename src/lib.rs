@@ -10,6 +10,7 @@
 
 mod abi;
 mod crowd;
+mod crowd_places;
 mod crowd_points;
 mod dj;
 mod door_ids;
@@ -22,6 +23,7 @@ mod screens;
 mod show;
 
 use abi::{Host, RegsEx};
+use std::cell::Cell;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
@@ -88,7 +90,7 @@ fn find_place(host: &Host, hash: u32) -> Option<usize> {
 /// The plugin's map blip that stands for the club, 0 = none.
 static MAP_BLIP: AtomicU32 = AtomicU32::new(0);
 thread_local! {
-    static BLIP_PLACE_OUT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static BLIP_PLACE_OUT: Cell<usize> = const { Cell::new(0) };
 }
 
 unsafe extern "C" fn before_blip_place(_user: usize, regs_ptr: *mut RegsEx) {
@@ -96,16 +98,18 @@ unsafe extern "C" fn before_blip_place(_user: usize, regs_ptr: *mut RegsEx) {
         return;
     }
     let (out, blip) = unsafe { ((*regs_ptr).rcx as usize, (*regs_ptr).rdx as u32) };
-    let ours = blip != 0 && blip == MAP_BLIP.load(Ordering::Relaxed);
-    BLIP_PLACE_OUT.with(|c| c.set(if ours { out } else { 0 }));
+    run_guarded(|_| {
+        let ours = blip != 0 && blip == MAP_BLIP.load(Ordering::Relaxed);
+        BLIP_PLACE_OUT.set(if ours { out } else { 0 });
+    });
 }
 
 unsafe extern "C" fn after_blip_place(_user: usize, _regs_ptr: *mut RegsEx) {
-    let out = BLIP_PLACE_OUT.with(|c| c.replace(0)) as *mut u32;
-    if out.is_null() {
-        return;
-    }
     run_guarded(|st| {
+        let out = BLIP_PLACE_OUT.take() as *mut u32;
+        if out.is_null() {
+            return;
+        }
         // Callers use the place without a null check, so answer only while VYB is loaded with its icon records.
         let Some(place) = find_place(&st.host, VYB_PLACE) else { return };
         if st.host.read_u32(place + 0x4c).unwrap_or(0) == 0 || st.host.read_u64(place + 0x50).unwrap_or(0) == 0 {
@@ -153,8 +157,14 @@ fn now_ms(st: &State) -> u64 {
 const MAP_PIN: i32 = 0x56_5942;
 /// Keeps the show going (value = `show::OFF`, `PREPARE` or `PLAY_NOW`). The other command is `doors::DOOR_CMD`.
 const SHOW_CMD: u32 = 0xdd;
-/// What the native returns instead of false, 0 = leave it.
-static REPLY: AtomicU32 = AtomicU32::new(0);
+thread_local! {
+    /// What the native returns on this thread instead of false, 0 = leave it.
+    static REPLY: Cell<u32> = const { Cell::new(0) };
+    /// The staircase that the game is making on this thread, see `before_new_mesh_light`.
+    static STAIRS: Cell<MeshLight> = const { Cell::new([0; 6]) };
+}
+/// What a mesh light is made from: the id of its mesh, and four flags at 0x25 to 0x28.
+type MeshLight = [u64; 6];
 
 unsafe extern "C" fn before_update_movie(_user: usize, regs: *mut RegsEx) {
     if regs.is_null() {
@@ -163,6 +173,7 @@ unsafe extern "C" fn before_update_movie(_user: usize, regs: *mut RegsEx) {
     let r = unsafe { *regs };
     let (pin, value, movie) = (r.rcx as i32, r.rdx as u32, r.r8 as i32);
     run_guarded(|st| {
+        REPLY.set(0);
         if pin != MAP_PIN {
             screens::watch(st, pin, value, movie);
         } else if movie == -1 {
@@ -171,31 +182,51 @@ unsafe extern "C" fn before_update_movie(_user: usize, regs: *mut RegsEx) {
                 SHOW_CMD => show::tick(st, value & 3) as u32,
                 _ => 0,
             };
-            REPLY.store(reply, Ordering::Relaxed);
+            REPLY.set(reply);
         }
     });
 }
 
 unsafe extern "C" fn after_update_movie(_user: usize, regs: *mut RegsEx) {
-    let reply = REPLY.swap(0, Ordering::Relaxed);
-    if reply != 0 && !regs.is_null() {
-        unsafe { (*regs).rax = reply as u64 };
-    }
+    run_guarded(|_| {
+        let reply = REPLY.take();
+        if reply != 0 && !regs.is_null() {
+            unsafe { (*regs).rax = reply as u64 };
+        }
+    });
 }
 
-/// Gives the club's staircases the mesh that plays the video on all of them.
+/// Gives the club's staircases the mesh that plays the video on all of them. The game reads more than the id through
+/// this pointer, so it gets a copy of its own data with another id.
 unsafe extern "C" fn before_new_mesh_light(_user: usize, regs: *mut RegsEx) {
     if regs.is_null() {
         return;
     }
-    let model = unsafe { (*regs).r8 };
-    if model == 0 || model & 7 != 0 {
-        return;
+    let from = unsafe { (*regs).r8 } as usize;
+    run_guarded(|st| {
+        let read = |at: usize, out: &mut [u8]| st.host.read(at, out);
+        if let Some(copy) = whole_stairs(&read, from) {
+            STAIRS.set(copy);
+            // the game uses it during this call only, and on this thread
+            unsafe { (*regs).r8 = STAIRS.with(Cell::as_ptr) as u64 };
+        }
+    });
+}
+
+/// For one of the club's half staircases: the same mesh light with the whole staircase as its mesh.
+fn whole_stairs(read: &dyn Fn(usize, &mut [u8]) -> bool, from: usize) -> Option<MeshLight> {
+    let mut id = [0u8; 8];
+    if !read(from, &mut id) {
+        return None;
     }
-    // SAFETY: the function reads the id through this pointer as its first action, and only reads; ours is 'static.
-    if let Some(full) = screens::full_stairs(unsafe { (model as *const u64).read() }) {
-        unsafe { (*regs).r8 = &raw const *full as u64 };
+    let full = screens::full_stairs(u64::from_le_bytes(id))?;
+    let mut all = [0u8; size_of::<MeshLight>()];
+    if !read(from, &mut all) {
+        return None;
     }
+    let mut copy: MeshLight = std::array::from_fn(|i| u64::from_le_bytes(all.as_chunks::<8>().0[i]));
+    copy[0] = full;
+    Some(copy)
 }
 
 /// Runs on render jobs for every mesh light: must not lock or allocate.
@@ -204,9 +235,11 @@ unsafe extern "C" fn before_draw_mesh_light(_user: usize, regs: *mut RegsEx) {
         return;
     }
     let child = unsafe { (*regs).rdx };
-    if let Some(i) = screens::to_light(child) {
-        run_guarded(|st| screens::before_draw(st, child as usize, i));
-    }
+    run_guarded(|st| {
+        if let Some(i) = screens::to_light(child) {
+            screens::before_draw(st, child as usize, i);
+        }
+    });
 }
 
 struct ClubVyb;
@@ -262,5 +295,27 @@ impl pengvin_mod::NativeMod for ClubVyb {
         dj::stop();
         HOOK_GATE.store(0, Ordering::Relaxed);
         run_guarded(|st| st.host.log(&format!("--- club-vyb-screens v{VERSION} shutdown ---")));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_staircase_keeps_its_flags() {
+        let mut light: Vec<u8> = (0..0x30).collect();
+        light[..8].copy_from_slice(&0xD87B_1FF3_CE31_AB8B_u64.to_le_bytes());
+        let read = |at: usize, out: &mut [u8]| {
+            let part = light.get(at..at + out.len());
+            part.map(|p| out.copy_from_slice(p)).is_some()
+        };
+        let copy: Vec<u8> = whole_stairs(&read, 0).unwrap().iter().flat_map(|v| v.to_le_bytes()).collect();
+        assert_eq!(copy[..8], 0xFCDB_640C_ED44_6B73_u64.to_le_bytes());
+        assert_eq!(copy[8..], light[8..]);
+        // another mesh, and data that ends too early
+        assert_eq!(whole_stairs(&read, 8), None);
+        let short = |at: usize, out: &mut [u8]| out.len() <= 8 && read(at, out);
+        assert_eq!(whole_stairs(&short, 0), None);
     }
 }

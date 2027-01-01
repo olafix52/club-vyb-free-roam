@@ -121,6 +121,8 @@ struct Screens {
     slots: HashMap<i32, i32>,
     /// (holder, mesh, emitter) -> before.
     emitters: HashMap<(u32, u32, u32), Before>,
+    /// Emitters that were off. They stay on while the show has them, so `Before` cannot hold this.
+    switched_on: HashSet<(u32, u32, u32)>,
     /// Light attribute that was black -> that colour.
     attributes: HashMap<usize, u32>,
     /// The pin whose looks keep the movie running: the first one, or the first big screen once it is there.
@@ -333,7 +335,10 @@ impl Screens {
                 let now = (flags, color, intensity);
                 let want = match mode {
                     Mode::Light => lit(now),
-                    Mode::Restore => self.emitters.remove(&key).map_or(now, |b| b.back(flags)),
+                    Mode::Restore => {
+                        let back = self.emitters.remove(&key).map_or(now, |b| b.back(flags));
+                        if self.switched_on.remove(&key) { switched_off(back) } else { back }
+                    }
                     Mode::HandOver => self.emitters.remove(&key).and_then(|b| b.hand_over(flags, color)).unwrap_or(now),
                 };
                 if want == now {
@@ -342,6 +347,9 @@ impl Screens {
                 if mode == Mode::Light {
                     let hidden = flags & HIDE_MASK == HIDDEN;
                     let last = (want.0, want.1);
+                    if flags & ENABLED == 0 {
+                        self.switched_on.insert(key);
+                    }
                     self.emitters.entry(key).and_modify(|b| b.last = last).or_insert(Before {
                         hidden,
                         color,
@@ -385,6 +393,10 @@ impl Screens {
             }
         }
     }
+}
+
+fn switched_off((flags, color, intensity): (u8, u32, u32)) -> (u8, u32, u32) {
+    (flags & !ENABLED, color, intensity)
 }
 
 /// Flags, colour and intensity of an emitter that can be seen.
@@ -458,8 +470,8 @@ pub fn watch(st: &State, pin: i32, target: u32, handle: i32) {
 }
 
 /// The whole-staircase mesh for a staircase's VU-meter mesh.
-pub fn full_stairs(mesh: u64) -> Option<&'static u64> {
-    STAIRS_FULL.iter().find(|(half, _)| *half == mesh).map(|(_, full)| full)
+pub fn full_stairs(mesh: u64) -> Option<u64> {
+    STAIRS_FULL.iter().find(|(half, _)| *half == mesh).map(|(_, full)| *full)
 }
 
 /// Is this mesh light to be lit now? Render jobs ask it for every mesh light.
@@ -530,8 +542,18 @@ mod tests {
     }
 
     #[test]
+    fn an_emitter_that_was_off_is_off_again() {
+        let was = (0xc8, 0xff00_0000, 7);
+        let on = lit(was);
+        let b = Before { hidden: true, color: was.1, intensity: was.2, last: (on.0, on.1) };
+        assert_eq!(switched_off(b.back(on.0)), was);
+        // the show gets it switched on
+        assert_eq!(b.hand_over(on.0, on.1).map(|v| v.0 & ENABLED), Some(ENABLED));
+    }
+
+    #[test]
     fn only_half_stairs_are_replaced() {
-        assert_eq!(full_stairs(0xD87B_1FF3_CE31_AB8B), Some(&0xFCDB_640C_ED44_6B73));
+        assert_eq!(full_stairs(0xD87B_1FF3_CE31_AB8B), Some(0xFCDB_640C_ED44_6B73));
         assert_eq!(full_stairs(SCREEN_01), None);
     }
 }

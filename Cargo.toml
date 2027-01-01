@@ -1,6 +1,6 @@
 [package]
 name = "club-vyb-screens"
-version = "2.0.0"
+version = "2.0.1"
 edition = "2024"
 description = "Brings Club VYB to life in free roam, as a native PengVIn mod"
 license = "GPL-3.0-or-later"

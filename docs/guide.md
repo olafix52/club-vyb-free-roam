@@ -57,7 +57,7 @@ The switches are in the pause menu: **Settings > PengVIn > Mods**. All are on by
 
 This version has not been tested in the mission.
 
-**Turn the mod off on PengVIn's Mods page before you play it**, and on again afterwards. While the mission is loaded, the mod stops its show, DJ, screens, smoke and rules by itself, but not its guests, and they could get in the mission's way.
+**Turn the mod off on PengVIn's Mods page before you play it**, and on again afterwards. While the mission is loaded, the mod stops its show, DJ, screens, smoke, rules and guests by itself, but nobody has yet seen how that goes in the mission.
 
 ## Troubleshooting
 

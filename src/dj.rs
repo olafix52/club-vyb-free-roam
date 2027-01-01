@@ -283,11 +283,9 @@ impl Dj {
             Job::Failed(why) => Err(*why),
         };
         BUSY.store(false, Ordering::Release);
-        let mut late = false;
         match std::mem::replace(&mut *job, Job::None) {
             Job::Wait { holder, .. } => {
                 Box::leak(holder); // the task may still run
-                late = true;
             }
             Job::Seek { missed, .. } => {
                 let [calls, others] = [&CALLS, &OTHERS].map(|c| c.load(Ordering::Relaxed));
@@ -303,8 +301,9 @@ impl Dj {
                 remove(n, d, ped);
                 self.leave(n, d);
             }
+            // nothing proves that a DJ found now is the plugin's, so he is never removed; the next visit uses him again
             Err(why) => match at_desk(n, d) {
-                Some(ped) => self.arrived(st, n, d, ped, late),
+                Some(ped) => self.arrived(st, n, d, ped, false),
                 None => self.failed(st, n, d, now, why),
             },
         }

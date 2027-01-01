@@ -46,7 +46,7 @@ static MENU: OnceLock<(Config, [Option<ConfigId>; SWITCHES.len()])> = OnceLock::
 static PRESSED: AtomicU32 = AtomicU32::new(0);
 
 unsafe extern "C" fn press(button: usize, _id: ConfigId) {
-    PRESSED.store(button as u32, Ordering::Relaxed);
+    let _ = std::panic::catch_unwind(|| PRESSED.store(button as u32, Ordering::Relaxed));
 }
 
 /// Only valid while the mod starts.

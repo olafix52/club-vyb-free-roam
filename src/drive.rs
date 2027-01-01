@@ -316,7 +316,7 @@ fn frame(st: &State, n: &Natives, has_player: bool) {
             inside: within(at, BUILDING),
             room_ready: ready,
             dj_done: club.dj.here() || club.dj.gave_up(),
-            wanted: guests,
+            wanted: guests && !mission,
             mission: menu::on(Switch::MissionGuests),
         };
         club.crowd.keep(st, n, now, around);

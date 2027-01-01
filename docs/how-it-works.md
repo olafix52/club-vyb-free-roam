@@ -25,6 +25,7 @@ The mod is one library, `libclub_vyb_screens.so`, loaded by PengVIn. It changes 
 | `src/room.rs` | Furniture, light groups, pinning of the screens, smoke |
 | `src/dj.rs` | The DJ at his desk |
 | `src/crowd.rs`, `src/crowd_points.rs` | The guests and their places |
+| `src/crowd_places.rs` | Which of those places the mod has made, and what becomes of them |
 | `src/doors.rs`, `src/door_ids.rs` | Unlocks the doors |
 | `src/rules.rs` | No running, jumping or weapons; the map icon |
 | `src/menu.rs` | Settings page and teleports |
@@ -44,7 +45,7 @@ The mod measures the distance between the player and the middle of the club (198
 
 Going away undoes it in turn: the show ends a few steps outside, the smoke at 75 m, the video at 90 m, the DJ and guests at 95 m, and the screens are let go at 100 m. The furniture and the unlocked doors stay until the game loads them anew.
 
-While the mission's script (`clublaunchparty`) is loaded, everything except the guests and the map icon stops.
+While the mission's script (`clublaunchparty`) is loaded, everything except the map icon stops. The mod takes its requests for map states back under its own name, so those of the mission stay.
 
 ## The show
 
@@ -70,11 +71,13 @@ Each surface is a 1 cm holder object whose visible mesh is a child light. `scree
 
 Without the show the surfaces are authored in black, and the game puts that black back just before drawing. So the mod lights them in white right before they are drawn. While the show runs it does nothing there: the scenes give each surface its colour. At the change, the mod takes back only values that are still its own.
 
-Eight staircases are authored with a mesh on which the video covers one half only. When the game creates them, the mod passes the mesh that covers the whole staircase.
+Eight staircases are authored with a mesh on which the video covers one half only. When the game creates them, the mod passes the mesh that covers the whole staircase. It gives the game a copy of all its data with only the mesh changed, as the game also reads flags from there.
 
 ## The DJ
 
 The game makes a person for a script in a task, and wants the number that this kind of task has in the calling script's program. The mod has no such program. It therefore watches the game's scripts, through PengVIn's script observer, until one runs that knows the task, and starts, checks and ends the task from there. Everything else, such as loading, placing and the animation, happens in the mod's own tick.
+
+A DJ who turns up only after the time for the task is over could be somebody else's. The mod uses him, but never removes him.
 
 If it fails twice, the log says `no DJ this time`, and the desk stays empty until the next start of the game. The music does not depend on it.
 
@@ -90,6 +93,8 @@ The game itself makes, moves and removes the guests:
 The game allows 600 people in total. In a full club almost all places are taken, which is also why the frame rate drops.
 
 Guests are never deleted by the mod. When you leave, the points stop producing guests, and once the game has removed the last ones, the points are deleted too.
+
+The mod keeps a list of the points it has made and deletes only those. If a point of the same kind is already at a place, it is counted but not changed. An own point leaves the list only when the game no longer has it. So if the guests are switched off and on again quickly, the same points are used again, and those no longer needed are deleted as soon as nobody is at them.
 
 ## Rules and map icon
 
