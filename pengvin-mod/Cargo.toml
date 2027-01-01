@@ -1,0 +1,10 @@
+# Copy of PengVIn's mod interface crate (MIT, see LICENSE), from PengVIn 0.3.3, build 1188c08fb99c. Unchanged
+# apart from this file, which does not need PengVIn's workspace.
+[package]
+name = "pengvin-mod"
+description = "Native mod ABI for PengVIn"
+version = "0.3.3"
+edition = "2024"
+rust-version = "1.98"
+license = "MIT"
+publish = false

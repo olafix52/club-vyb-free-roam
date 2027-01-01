@@ -1,6 +1,0 @@
-name = "Club VYB Screens"
-version = "0.4.1"
-author = "olafix52"
-description = "Lights up Club VYB in free roam: LED screens, stairs, pillars, ceiling and lamps, plus the club's card on the map. Needs VISE and the Club VYB scripts."
-library = "libclub_vyb_screens.so"
-enabled = true

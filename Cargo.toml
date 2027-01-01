@@ -1,9 +1,14 @@
 [package]
 name = "club-vyb-screens"
-version = "0.4.1"
+version = "2.0.0"
 edition = "2024"
+description = "Brings Club VYB to life in free roam, as a native PengVIn mod"
 license = "GPL-3.0-or-later"
+repository = "https://github.com/olafix52/club-vyb-free-roam"
 publish = false
+
+[dependencies]
+pengvin-mod = { path = "pengvin-mod" }
 
 [lib]
 name = "club_vyb_screens"

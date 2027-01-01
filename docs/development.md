@@ -12,63 +12,63 @@ Read [How it works](how-it-works.md) first.
 
 ## Building
 
-You need Rust 1.88 or newer and Python 3 for packing.
+You need [Rust](https://rustup.rs); `rust-toolchain.toml` names the version, and rustup fetches it by itself. `tools/build.sh` also needs Python 3 for packing.
 
 ```bash
-tools/build.sh
+cargo build --release --locked   # the library alone: target/release/libclub_vyb_screens.so
+tools/build.sh                   # the ZIP for a release, in dist/
 ```
 
-This makes `dist/club-vyb-free-roam.zip`, laid out like PengVIn's mods folder, and removes your local paths from the binary. The plugin has no dependencies. `plugin/src/abi.rs` is a copy of the part of PengVIn's mod interface (ABI 2.5) that it needs.
+`tools/build.sh` also keeps your local paths out of the library. There are no dependencies to download: `pengvin-mod/` is a copy of PengVIn's mod interface from PengVIn 0.3.3. The mod asks for mod ABI 1.2.
 
-When you release a version, change the number in `plugin/Cargo.toml` and `plugin/mod.toml`, and in the header and the last line of the script. Then run `cargo build` once so that `Cargo.lock` follows.
+Before you commit:
+
+```bash
+cargo fmt --check
+cargo clippy --release --locked -- -D warnings
+cargo test --release --locked
+```
+
+When you release a version, change the number in `Cargo.toml` and `mod.toml`, and run `cargo build` once so that `Cargo.lock` follows. Use a new tag for every build. `mod.toml` stays at `enabled = false`, as players turn mods on themselves.
 
 ## Trying out changes
 
-| Changed | How to load it |
-|---|---|
-| Rules script | Save it in `user-scripts`; VISE reloads it at once |
-| Main script | The same, but **only while you are outside the club**, or with the game closed |
-| Plugin | Restart the game |
+Close the game, copy `libclub_vyb_screens.so` and `mod.toml` into `club-vyb-screens` in PengVIn's mods folder, and start the game. Keep a copy of the last version that worked.
 
-Whoever works on lights or pillars should judge the result only after a full restart. A running game keeps pinned objects and hides mistakes.
-
-Two limits of the main script: it is about 257 KB, and VISE accepts at most 262144 bytes when it is sent for checking. It is also close to Luau's limit of 200 local variables at the top level, so put new things into an existing table such as `Led` or `Native`.
+Judge lights and screens only after a full restart. A running game keeps pinned objects and hides mistakes.
 
 ## Logs
 
-All in `.pengvin/logs` in the mods folder:
-
-| File | Contents |
-|---|---|
-| `vise.log` | Both scripts, `[ClubVYB]` and `[VYBRules]` |
-| `club-vyb-screens.log` | Start of the plugin, list of hooks |
-
-A good visit looks like this (shortened):
+`.pengvin/logs/club-vyb-screens.log` in the mods folder. A good visit looks like this (shortened):
 
 ```
-[VYBRules] map card on
-[VYBRules] rules on
-[ClubVYB] Playing 'Set 03 (1/5)' (...)
-[ClubVYB] Fixtures settled after 0.5 s: 6/6 pillars
-[ClubVYB] Mission guests on: 8 of 8 map states
-[ClubVYB] Native crowd: 76 of 334 scenario points ready
-[ClubVYB] Native crowd (hall): 57 of 61 points occupied (refresh 1)
+club-vyb-screens v2.0.0: installed 4/4 hooks | BlipPlace=OK UpdateMovie=OK NewMeshLight=OK DrawMeshLight=OK
+[VYB-MAP] club icon 173057
+[VYB-ROOM] screens pinned 14/14 (try 1)
+[VYB-ROOM] ready for the show
+[VYB-SHOW] Off -> Loading after 168016 ms
+[VYB-SCREEN] pin=422 ... bound                     (14 such lines)
+[VYB-DJ] at his desk (made by the plugin)
+[VYB-CROWD] map states of the party on: 8/8
+[VYB-CROWD] 76 of 334 points ready
+[VYB-SHOW] DJ set: Main Club Set
+[VYB-SHOW] Loading -> Party after 12162 ms
 ```
 
-For everything the hooks see, start the game with the environment variable `CLUB_VYB_CAPTURE_LOG` set to a file name. The file grows quickly.
+Fewer guests in the foyer on the second look (`0 of 15 places taken`) are normal: the game empties the zone you cannot see.
 
 ## Test list
 
 Before a release, on a **fresh start of the game**:
 
-1. The plugin log says `35/35 hooks`.
+1. The log says `4/4 hooks`.
 2. The icon is on the map, with its card.
-3. Walk in through the front door, and in another run use the teleport: 6/6 pillars both times.
-4. Screens, stairs, pillars, ceiling, booth and fog change colour together. Take several screenshots: in a single one the lights may be in their dark moment.
-5. The DJ moves, and the hall and the upper level are full.
+3. Walk in through the front door, and in another run use the teleport: 14/14 screens both times.
+4. Screens, stairs, pillars and ceiling follow the show. Take several screenshots: in a single one the lights may be in their dark moment.
+5. There is one DJ, he moves, and the hall and the upper level are full.
 6. Running, jumping and weapons are blocked inside and work again outside.
-7. Go at least 100 m away, wait for `Native crowd gone` in the log, come back: everything starts again, with 6/6 pillars.
-8. No `ERROR` in `vise.log` from the two scripts.
+7. Go at least 100 m away, wait for `points removed` in the log, come back: everything starts again, with the other set and one DJ.
+8. Turn the guests off and on in the settings.
 
 Restart and repeat. Some mistakes show only on some starts.
 
@@ -80,48 +80,50 @@ Each of these cost us a crash or a long search.
 
 - Do not delete guests that the game created (`DELETE_PED`): the game stops with an internal error.
 - Do not go through all entries of object pool 2 and read their coordinates.
-- `TASK::_DELETE_SCENARIO_POINT` takes a pointer to the handle, not the handle. After such a mistake VISE blocks the function until the next start.
+- `TASK::_DELETE_SCENARIO_POINT` and `PED::DELETE_PED` take a pointer to the handle, not the handle.
 
-**Pillars**
+**Show**
 
-- Do not call game functions inside the `BlipPlace` hook. One harmless-looking lookup there kept the pillars from being pinned in 4 of 4 fresh starts; without it all was well in 4 of 4. The reason is unknown. The plugin now reads the table itself.
-- Pin first, colour second, crowd third.
-- Never unpin a pillar.
+- Hold the object of every anim scene, or the scene ends after two seconds.
+- While the show runs, leave the emitters of screens and stairs alone. Between a colour change and the game's own recolouring they read white for a moment; that is not a mistake.
+- Other mods hook the function that creates scenes, so its first bytes can be a jump. Compare the bytes after them.
+- Calls into the show and the doors' records need the game's script lock. Make them inside a game function, not from the mod's tick.
 
-**Animations**
+**Screens**
 
-- If a clip does not exist but its dictionary does, the person stands in a T-pose, while `vise.anim.is_playing` still says `true`.
-- `GET_ENTITY_HEADING` returns radians in this version.
+- Pin first, guests second. After the mission's map states are on, a fixture can no longer be pinned.
+- Do not call game functions inside the `BlipPlace` hook. One harmless-looking lookup there kept the pillars from being pinned in 4 of 4 fresh starts; without it all was well in 4 of 4. The reason is unknown. The mod reads the table itself.
+- The game has 40 render target slots. Use a slot again instead of taking a new one each time.
+
+**People and animations**
+
+- If a clip does not exist but its dictionary does, the person stands in a T-pose.
+- Headings are in radians in this version.
+- Without `INSTANTLY_FILL_PED_POPULATION` after the refresh, the hall fills up only slowly or not at all.
+- About 386 scenario points can exist at the same time. Further ones are silently not created.
 
 **Lights**
 
 - `_SET_LIGHTS_GROUP_STATE` takes the ID of a state, not the hash of its name.
-- The big screens cast light. Above a few percent of brightness they turn the hall white.
 - *Managed lights* (`_ACTIVATE_SCRIPT_LIGHTS`) pause the whole game.
-
-**Crowd**
-
-- Without `INSTANTLY_FILL_PED_POPULATION` after the refresh, the hall fills up only slowly or not at all. With a population density of zero it never does.
-- About 386 scenario points can exist at the same time. Further ones are silently not created.
 
 ## A new game version
 
-After an update the plugin stays off, on purpose. **Do not just change the version check.** The hooks are protected by a comparison of their first bytes, but the game functions the plugin calls and the offsets it reads are not: with wrong addresses the game can crash or misbehave.
+After an update the mod stays off, on purpose. **Do not just change the version check.** Hooks and some of the called functions are protected by a comparison of their first bytes, but not the others, nor the offsets: with wrong addresses the game can crash or misbehave.
 
-What has to be found again or checked, all in `plugin/src/lib.rs`:
+What has to be found again or checked:
 
-1. `GAME_BUILD`: image size and time stamp of the new version.
-2. The `RVA_...` addresses of hooked functions, each with its first bytes in `PRO_...`.
-3. The `RVA_...` addresses without `PRO_...`: called functions and tables.
-4. The offsets in structures: `EM_...`, `ATTR_...`, `EMITTER_STRIDE`, `LIGHTS_LOADOUT`, `PLACE_...`.
+1. `src/lib.rs`: `GAME_BUILD`, the hooked functions with their first bytes, and `PLACES`.
+2. `src/screens.rs`: all functions at the top, and the offsets of emitters and attributes.
+3. `src/show.rs`: the functions (`Code`), `HOLD_TABLES` and `CREATE`.
+4. `src/dj.rs`: `PIN`, `UNPIN`, the thread's data (`TLS_INDEX`, `BLOCK_...`) and the layout of the program's task list.
+5. `src/doors.rs`: `FIND` and the door record.
 
-The scripts use names and hashes instead of addresses, so more of them should survive an update. Check anyway: coordinates, loadout hashes, map states and entity sets. `extract-music.sh` finds the sets by their stream numbers and stops with a message if they have changed.
+Everything else uses names and hashes, so more of it should survive an update. Check anyway: coordinates, map states, entity sets and scenes.
 
 ## Ideas
 
-- Save the menu settings.
-- Notice the *Headliners* mission in the main script and switch everything off, as the rules script does.
-- A show that follows the music.
-- The mission's moving lamps. In free roam they are dark and share their settings with others, so they cannot be lit one by one.
+- Let the smoke's own colour, now always pink, follow the show.
+- Send the guests away too while the *Headliners* mission is loaded.
 
-Contributions are welcome under the license of the project, GPL-3.0-or-later. Please do not add game files, extracted music or keys.
+Contributions are welcome under the license of the project, GPL-3.0-or-later. Please do not add game files, music or keys.
