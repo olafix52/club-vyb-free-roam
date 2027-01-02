@@ -1,5 +1,5 @@
 name = "Club VYB (Free Roam)"
-version = "2.0.1"
+version = "2.1.0"
 author = "olafix52"
 description = "Brings Club VYB to life in free roam: party light show with DJ sets, a full crowd, video screens and stairs, stage smoke, open doors and the club's card on the map."
 library = "libclub_vyb_screens.so"

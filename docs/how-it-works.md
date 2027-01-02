@@ -59,6 +59,8 @@ The mission keeps its light show in *anim scenes*: recorded timelines for lights
 
 The DJ scene's variable `0x30809168` chooses the set: `0xF79A210E` *Main Club Set*, `0x44B5BB44` *Party Mix*. A third value, `0x256874AA`, ends at once.
 
+The first set of a visit goes on from a random second. The game has a function for the time of a scene (`0x24A770`; it takes a handle and a number of seconds) and two script methods that tell it (`0x4BFF230` seconds, `0x4BFF160` the part from 0 to 1, which together give the length). The time is set as soon as the scene plays. Setting it before the start moves the scene but not the music: in our test the set then played from its beginning. PengVIn's guarded call only passes whole numbers, so two small functions in the mod hand the fractions over. If any of this does not fit the game, the set starts at its beginning and the rest of the show is not affected. The lights are scenes of their own and are not moved.
+
 A scene ends about two seconds after the game has collected its object, so the mod holds each object in the game's table of script objects, and releases it when the show ends. If the lights reach their end, they are loaded again while the DJ plays on. If they end within a minute, something is wrong, and the show stays off until you leave and come back.
 
 These calls are made inside one of the game's own functions, because there the game holds its script lock. The mod calls `_UPDATE_BINK_MOVIE_ON_MAP_ENTITY` with a reference that belongs to nothing (`0x565942`), and its own hook on that function does the work. The state of the doors is read in the same way.
@@ -94,7 +96,7 @@ The game allows 600 people in total. In a full club almost all places are taken,
 
 Guests are never deleted by the mod. When you leave, the points stop producing guests, and once the game has removed the last ones, the points are deleted too.
 
-The mod keeps a list of the points it has made and deletes only those. If a point of the same kind is already at a place, it is counted but not changed. An own point leaves the list only when the game no longer has it. So if the guests are switched off and on again quickly, the same points are used again, and those no longer needed are deleted as soon as nobody is at them.
+The mod keeps a list of the points it has made and deletes only those. If a point of the same kind is already at a place, it is counted but not changed. An own point leaves the list only when the game says that it no longer has it; if the game does not answer, nothing is forgotten, deleted or made. So if the guests are switched off and on again quickly, the same points are used again, and those no longer needed are deleted as soon as nobody is at them.
 
 ## Rules and map icon
 

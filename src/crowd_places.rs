@@ -7,12 +7,14 @@ use super::crowd::{Point, Zone, zone_at};
 
 pub type Handle = [u64; 2];
 
-/// What the places need from the game.
+/// What the places need from the game. `None` from `find`, `there` and `taken` = the game did not answer: then nothing is
+/// forgotten, deleted or made twice.
 pub trait Game {
-    fn find(&self, kind: u32, at: [f32; 3]) -> Option<Handle>;
+    fn find(&self, kind: u32, at: [f32; 3]) -> Option<Option<Handle>>;
     fn make(&self, p: &Point) -> Option<Handle>;
-    fn there(&self, point: &Handle) -> bool;
-    fn taken(&self, point: &Handle) -> bool;
+    fn there(&self, point: &Handle) -> Option<bool>;
+    fn taken(&self, point: &Handle) -> Option<bool>;
+    fn activate(&self, point: &Handle);
     /// Whether the point brings new guests.
     fn spawns(&self, point: &Handle, on: bool);
     fn delete(&self, point: &Handle);
@@ -45,9 +47,13 @@ impl Places {
     /// Sees to the point `index` of the table; `wanted`: it is part of this crowd.
     pub fn take(&mut self, g: &impl Game, index: usize, p: &Point, wanted: bool) {
         if let Some(i) = self.own.iter().position(|o| o.index == index) {
-            if g.there(&self.own[i].point) {
+            if g.there(&self.own[i].point) != Some(false) {
                 let own = &mut self.own[i];
                 own.used = wanted;
+                if wanted {
+                    // one of them lies at a place that `crowd` switches off behind the DJ desk
+                    g.activate(&own.point);
+                }
                 return g.spawns(&own.point, wanted);
             }
             self.own.swap_remove(i);
@@ -57,12 +63,14 @@ impl Places {
         }
         let zone = zone_at(p.at[0]);
         match g.find(p.kind, p.at) {
+            None => {}
             // the same point serves two places of the table
-            Some(point) if self.own.iter().any(|o| o.point == point) => {}
-            Some(point) => self.found.push((point, zone)),
-            None => {
+            Some(Some(point)) if self.own.iter().any(|o| o.point == point) => {}
+            Some(Some(point)) => self.found.push((point, zone)),
+            Some(None) => {
                 if let Some(point) = g.make(p) {
                     self.own.push(Own { index, point, zone, used: true });
+                    g.activate(&point);
                     g.spawns(&point, true);
                 }
             }
@@ -85,17 +93,17 @@ impl Places {
             if o.used {
                 return true;
             }
-            if g.there(&o.point) && !g.taken(&o.point) {
+            if g.there(&o.point) == Some(true) && g.taken(&o.point) == Some(false) {
                 g.delete(&o.point);
             }
-            g.there(&o.point)
+            g.there(&o.point) != Some(false)
         });
         before - self.own.len()
     }
 
-    /// Is somebody at an own point?
+    /// Is somebody at an own point, or could be?
     pub fn any_taken(&self, g: &impl Game) -> bool {
-        self.own.iter().any(|o| g.taken(&o.point))
+        self.own.iter().any(|o| g.taken(&o.point) != Some(false))
     }
 
     /// Guests at the points of the present crowd, and the points, of one zone.
@@ -104,7 +112,7 @@ impl Places {
         let points = own.chain(self.found.iter().map(|(h, z)| (h, *z)));
         points
             .filter(|(_, z)| zone.is_none_or(|want| *z == want))
-            .fold((0, 0), |(guests, points), (h, _)| (guests + g.taken(h) as usize, points + 1))
+            .fold((0, 0), |(guests, points), (h, _)| (guests + (g.taken(h) == Some(true)) as usize, points + 1))
     }
 
     /// Own points in use, own points that are to go, and points of others.
@@ -126,6 +134,7 @@ mod tests {
         at: [f32; 3],
         foreign: bool,
         taken: bool,
+        active: bool,
         spawns: bool,
     }
 
@@ -137,6 +146,8 @@ mod tests {
         most: Cell<usize>,
         /// Deleting does nothing.
         stuck: Cell<bool>,
+        /// Questions are not answered.
+        mute: Cell<bool>,
     }
 
     impl Fake {
@@ -144,7 +155,15 @@ mod tests {
             self.last.set(self.last.get() + 1);
             let point = [self.last.get(), 7];
             let mut points = self.points.borrow_mut();
-            points.push(Made { point, kind: p.kind, at: p.at, foreign, taken: false, spawns: foreign });
+            points.push(Made {
+                point,
+                kind: p.kind,
+                at: p.at,
+                foreign,
+                taken: false,
+                active: foreign,
+                spawns: foreign,
+            });
             self.most.set(self.most.get().max(points.iter().filter(|m| !m.foreign).count()));
             point
         }
@@ -159,17 +178,24 @@ mod tests {
     }
 
     impl Game for Fake {
-        fn find(&self, kind: u32, at: [f32; 3]) -> Option<Handle> {
-            self.points.borrow().iter().find(|m| m.kind == kind && m.at == at).map(|m| m.point)
+        fn find(&self, kind: u32, at: [f32; 3]) -> Option<Option<Handle>> {
+            let points = self.points.borrow();
+            (!self.mute.get()).then(|| points.iter().find(|m| m.kind == kind && m.at == at).map(|m| m.point))
         }
         fn make(&self, p: &Point) -> Option<Handle> {
             Some(self.add(p, false))
         }
-        fn there(&self, point: &Handle) -> bool {
-            self.points.borrow().iter().any(|m| m.point == *point)
+        fn there(&self, point: &Handle) -> Option<bool> {
+            (!self.mute.get()).then(|| self.points.borrow().iter().any(|m| m.point == *point))
         }
-        fn taken(&self, point: &Handle) -> bool {
-            self.points.borrow().iter().any(|m| m.point == *point && m.taken)
+        fn taken(&self, point: &Handle) -> Option<bool> {
+            (!self.mute.get()).then(|| self.points.borrow().iter().any(|m| m.point == *point && m.taken))
+        }
+        fn activate(&self, point: &Handle) {
+            let mut points = self.points.borrow_mut();
+            let Some(m) = points.iter_mut().find(|m| m.point == *point) else { return };
+            assert!(!m.foreign, "switched on a point of somebody else");
+            m.active = true;
         }
         fn spawns(&self, point: &Handle, on: bool) {
             let mut points = self.points.borrow_mut();
@@ -276,6 +302,34 @@ mod tests {
         assert_eq!((places.sweep(&g), places.numbers()), (0, (0, 76, 0)));
         g.stuck.set(false);
         assert_eq!((places.sweep(&g), places.numbers()), (76, (0, 0, 0)));
+    }
+
+    #[test]
+    fn without_an_answer_nothing_is_lost_or_made_twice() {
+        let (g, mut places) = (Fake::default(), Places::new());
+        come(&mut places, &g, true);
+        g.mute.set(true);
+        places.rest(&g);
+        assert!(places.any_taken(&g));
+        assert_eq!((places.sweep(&g), places.numbers(), g.own()), (0, (0, 76, 0), 76));
+        // the 258 others cannot be looked for, so they are not made
+        come(&mut places, &g, false);
+        assert_eq!((places.numbers(), places.count(&g, None)), ((76, 0, 0), (0, 76)));
+        g.mute.set(false);
+        places.rest(&g);
+        assert_eq!((places.sweep(&g), g.own()), (76, 0));
+    }
+
+    #[test]
+    fn a_point_that_was_switched_off_is_on_when_used_again() {
+        let (g, mut places) = (Fake::default(), Places::new());
+        come(&mut places, &g, false);
+        places.rest(&g);
+        g.points.borrow_mut().iter_mut().for_each(|m| m.active = false);
+        come(&mut places, &g, true);
+        assert_eq!(g.points.borrow().iter().filter(|m| m.active).count(), 76);
+        come(&mut places, &g, false);
+        assert!(g.points.borrow().iter().all(|m| m.active && m.spawns));
     }
 
     #[test]

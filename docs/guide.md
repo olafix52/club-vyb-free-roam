@@ -27,6 +27,8 @@ Distances are measured from the middle of the club.
 
 The DJ has two sets, *Main Club Set* and *Party Mix*. Each visit plays the other one. The first visit after starting the game begins with the *Main Club Set*.
 
+You come into a party that is already going: the first set of a visit goes on from a random point, with at least five minutes left. For a moment you may hear its beginning. If you stay until it ends, the next set plays from its start.
+
 Give the crowd 10 to 15 seconds: the game fills the hall in steps. The foyer and the main hall are filled separately, so guests may still be arriving when you go from one to the other.
 
 Inside you cannot run, jump or draw a weapon, and a weapon in your hand is put away. This ends as soon as you step out.

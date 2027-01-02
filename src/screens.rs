@@ -105,6 +105,8 @@ impl Before {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Mode {
+    /// Only remember which surfaces are off, before the game switches all of them on.
+    Note,
     /// Make the surfaces visible (remembers the original values).
     Light,
     /// Put the original values back.
@@ -231,6 +233,7 @@ impl Screens {
         }
         let light_count = if lights != 0 { u32_at(st, lights + 0x2c) } else { 0 };
         if lights != 0 {
+            self.emitters(st, holder, Mode::Note);
             call(st, ENABLE_LIGHTS, &[lights as u64, 1]);
         }
         let visible = |e: usize| u32_at(st, e + 0x34) & 1 != 0;
@@ -316,7 +319,7 @@ impl Screens {
                     light_when_drawn(st, child as u64, child_guid);
                     self.attributes(st, child, false);
                 }
-            } else {
+            } else if mode != Mode::Note {
                 DRAWN.iter().filter(|d| d.child.load(Ordering::Relaxed) == child as u64).for_each(|d| {
                     d.seen_ms.store(0, Ordering::Release);
                 });
@@ -333,7 +336,11 @@ impl Screens {
                 };
                 let key = (guid, mesh, i);
                 let now = (flags, color, intensity);
+                if matches!(mode, Mode::Note | Mode::Light) && flags & ENABLED == 0 {
+                    self.switched_on.insert(key);
+                }
                 let want = match mode {
+                    Mode::Note => now,
                     Mode::Light => lit(now),
                     Mode::Restore => {
                         let back = self.emitters.remove(&key).map_or(now, |b| b.back(flags));
@@ -347,9 +354,6 @@ impl Screens {
                 if mode == Mode::Light {
                     let hidden = flags & HIDE_MASK == HIDDEN;
                     let last = (want.0, want.1);
-                    if flags & ENABLED == 0 {
-                        self.switched_on.insert(key);
-                    }
                     self.emitters.entry(key).and_modify(|b| b.last = last).or_insert(Before {
                         hidden,
                         color,

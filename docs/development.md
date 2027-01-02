@@ -42,7 +42,7 @@ Judge lights and screens only after a full restart. A running game keeps pinned 
 `.pengvin/logs/club-vyb-screens.log` in the mods folder. A good visit looks like this (shortened):
 
 ```
-club-vyb-screens v2.0.1: installed 4/4 hooks | BlipPlace=OK UpdateMovie=OK NewMeshLight=OK DrawMeshLight=OK
+club-vyb-screens v2.1.0: installed 4/4 hooks | BlipPlace=OK UpdateMovie=OK NewMeshLight=OK DrawMeshLight=OK
 [VYB-MAP] club icon 173057
 [VYB-ROOM] screens pinned 14/14 (try 1)
 [VYB-ROOM] ready for the show
@@ -53,6 +53,8 @@ club-vyb-screens v2.0.1: installed 4/4 hooks | BlipPlace=OK UpdateMovie=OK NewMe
 [VYB-CROWD] 76 of 334 points ready: 76 own, 0 of others; 0 own to go
 [VYB-SHOW] DJ set: Main Club Set
 [VYB-SHOW] Loading -> Party after 12162 ms
+[VYB-SHOW] the set goes on from 7:42 of 20:04
+[VYB-SHOW] 30 s after its start the set is at 8:10 (from 7:42)
 ```
 
 Fewer guests in the foyer on the second look (`0 of 15 places taken`) are normal: the game empties the zone you cannot see.
@@ -67,7 +69,7 @@ Before a release, on a **fresh start of the game**:
 4. Screens, stairs, pillars and ceiling follow the show. Take several screenshots: in a single one the lights may be in their dark moment.
 5. There is one DJ, he moves, and the hall and the upper level are full.
 6. Running, jumping and weapons are blocked inside and work again outside.
-7. Go at least 100 m away, wait for `own points deleted, 0 in use, 0 still to go` in the log, come back: everything starts again, with the other set and one DJ.
+7. Go at least 100 m away, wait for `own points deleted, 0 in use, 0 still to go` in the log, come back: everything starts again, with the other set, from another point of it, and one DJ.
 8. Turn the guests off and on in the settings, and *Headliners guests* too, once quickly and once slowly. The log must never count more than 334 own points.
 
 Restart and repeat. Some mistakes show only on some starts.

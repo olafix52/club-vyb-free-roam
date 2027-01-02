@@ -5,7 +5,7 @@ Brings Club VYB from the *Headliners* mission to life in free roam in GTA VI: th
 ![Club VYB from the balcony during the party: lit pillars, red light over the dance floor](docs/party.jpg)
 
 - **Show:** the light show of the mission's party, played by the game itself: pillars, ceiling, moving lamps, screens and stairs
-- **Music:** the DJ's sets with controller haptics, a different set on each visit
+- **Music:** the DJ's sets with controller haptics, another set on each visit, already under way at a random point
 - **Crowd:** guests on the mission's own spots, the DJ at his desk, working bar staff
 - **Room:** open doors, party furniture, video on the screens, two smoke machines
 - **Map:** the club's icon with the game's own name and description

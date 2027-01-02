@@ -43,6 +43,18 @@ const CREATE: usize = 0x04c0_d090;
 const CREATE_TAIL: Code = Code(CREATE + 10, &[0x48, 0x81, 0xec, 0x80, 0, 0, 0, 0x44, 0x89, 0xcf, 0x4d, 0x89, 0xc6]);
 const CREATE_FLAGS: u64 = 0x2_0000_0220;
 
+/// For starting a set somewhere else than at its beginning. Without them it starts there, so they are not in `ALL_CODE`.
+/// `(out, id)`: what the game's own functions use instead of the id; its second word is for `VALID`.
+const HANDLE: Code = Code(0x011e_2f10, &[0x56, 0x48, 0x83, 0xec, 0x20, 0x49, 0x89, 0xd0]);
+const VALID: Code = Code(0x04da_3550, &[0xe9]);
+/// `(handle, seconds as f32, 0)`
+const SET_TIME: Code =
+    Code(0x0024_a770, &[0x56, 0x57, 0x53, 0x48, 0x83, 0xec, 0x40, 0xc5, 0xf8, 0x29, 0x74, 0x24, 0x30]);
+/// `(id) -> f32`: seconds, and the part of the whole from 0 to 1.
+const TIME: Code = Code(0x04bf_f230, &[0x56, 0x48, 0x83, 0xec, 0x40]);
+const PROGRESS: Code = Code(0x04bf_f160, &[0x56, 0x48, 0x83, 0xec, 0x40]);
+const TIME_CODE: [Code; 5] = [HANDLE, VALID, SET_TIME, TIME, PROGRESS];
+
 const ALL_CODE: [Code; 13] =
     [START, VAR, FLAG, PLAY, END, END_2, LOADED, PLAYING, MUSIC, ACTIVE_AUDIO, HOLD, RELEASE, CREATE_TAIL];
 
@@ -103,6 +115,8 @@ struct Show {
     dj_bad: u32,
     /// Sets started so far: every start takes the next one of `SETS`.
     sets: usize,
+    /// A set was started on this visit.
+    visited: bool,
 }
 
 /// The DJ plays on while the lights start over.
@@ -110,6 +124,41 @@ struct Dj {
     scene: Scene,
     created: u64,
     played: Option<u64>,
+    place: Place,
+}
+
+/// Where the set is to go on.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Place {
+    /// Somewhere, as soon as it plays. Before that its time would move, but not the music.
+    Any,
+    /// It was sent to this second, which is checked once in the log.
+    Sent(f32),
+    Done,
+}
+
+/// The first set of a visit has this much left at least, s: one that ends early counts as broken.
+const LEFT: f32 = 300.0;
+/// Sets are 18 and 20 minutes long; another length than this was not read right.
+const LENGTHS: std::ops::RangeInclusive<f32> = 400.0..=7_200.0;
+/// How long to wait for the time of a set that plays.
+const PLACE_MS: u64 = 15_000;
+
+/// The second of a set to go on from. `chance` is from 0 to 1.
+fn somewhere(length: f32, chance: f32) -> Option<f32> {
+    LENGTHS.contains(&length).then(|| (length - LEFT) * chance.clamp(0.0, 1.0))
+}
+
+/// From 0 to 1, out of the clock.
+fn chance() -> f32 {
+    let clock = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64);
+    // the clock's last digits alone can be coarse
+    let mixed = (clock ^ clock >> 30).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    (mixed >> 40) as f32 / (1u64 << 24) as f32
+}
+
+fn minutes(seconds: f32) -> String {
+    format!("{}:{:02}", seconds as u32 / 60, seconds as u32 % 60)
 }
 
 static SHOW: Mutex<Show> = Mutex::new(Show {
@@ -122,6 +171,7 @@ static SHOW: Mutex<Show> = Mutex::new(Show {
     music: false,
     dj_bad: 0,
     sets: 0,
+    visited: false,
 });
 
 /// The mission's lights are running. Read by render jobs.
@@ -131,14 +181,84 @@ pub fn lights_on() -> bool {
 }
 
 pub fn call(st: &State, code: Code, args: &[u64]) -> Option<u64> {
+    call_at(st, st.host.base + code.0, code, args)
+}
+
+fn call_at(st: &State, at: usize, code: Code, args: &[u64]) -> Option<u64> {
     let f = st.call_win64?;
     let (mut rax, mut sig) = (0u64, 0u32);
-    let ok = unsafe { f(st.host.base + code.0, args.as_ptr(), args.len(), &mut rax, &mut sig) };
+    let ok = unsafe { f(at, args.as_ptr(), args.len(), &mut rax, &mut sig) };
     if !ok || sig != 0 {
         st.host.log(&format!("[VYB-SHOW] call {:X} failed, signal {sig}", code.0));
         return None;
     }
     Some(rax)
+}
+
+/// PengVIn's guarded call takes and returns whole numbers only. These two stand between it and the game's functions
+/// with an f32, which they get and give as bits. A fault leaves them without a return, so nothing here may need a drop.
+unsafe extern "win64" fn give_f32(code: usize, first: u64, bits: u64, third: u64) {
+    let f: unsafe extern "win64" fn(u64, f32, u64) = unsafe { std::mem::transmute(code) };
+    unsafe { f(first, f32::from_bits(bits as u32), third) }
+}
+
+unsafe extern "win64" fn get_f32(code: usize, first: u64) -> u64 {
+    let f: unsafe extern "win64" fn(u64) -> f32 = unsafe { std::mem::transmute(code) };
+    unsafe { f(first) }.to_bits() as u64
+}
+
+fn f32_of(st: &State, code: Code, s: &Scene) -> Option<f32> {
+    let bits = call_at(st, get_f32 as *const () as usize, code, &[(st.host.base + code.0) as u64, s.id])?;
+    Some(f32::from_bits(bits as u32)).filter(|v| v.is_finite())
+}
+
+/// Moves a scene to another time of it.
+fn seek(st: &State, s: &Scene, seconds: f32) -> bool {
+    if !TIME_CODE.iter().all(|c| c.ok(&st.host)) {
+        return false;
+    }
+    let mut handle = [0u64; 4];
+    let out = (&raw mut handle) as u64;
+    let valid = call(st, HANDLE, &[out, s.id]).and_then(|_| {
+        let number = unsafe { (&raw const handle[1]).read_volatile() } & 0xffff_ffff;
+        call(st, VALID, &[number])
+    });
+    if valid.is_none_or(|v| v & 0xff == 0) {
+        return false;
+    }
+    let args = [(st.host.base + SET_TIME.0) as u64, out, seconds.to_bits() as u64, 0];
+    call_at(st, give_f32 as *const () as usize, SET_TIME, &args).is_some()
+}
+
+/// Takes a set that plays to another place, and looks once whether it got there.
+fn place(st: &State, dj: &mut Dj, playing_ms: u64) {
+    match dj.place {
+        Place::Any if !TIME_CODE.iter().all(|c| c.ok(&st.host)) || playing_ms > PLACE_MS => {
+            st.host.log("[VYB-SHOW] the set starts at its beginning");
+            dj.place = Place::Done;
+        }
+        Place::Any if is(st, PLAYING, &dj.scene) => {
+            let (Some(time), Some(part)) = (f32_of(st, TIME, &dj.scene), f32_of(st, PROGRESS, &dj.scene)) else {
+                return;
+            };
+            if let Some(to) = somewhere(time / part, chance()) {
+                let done = seek(st, &dj.scene, to);
+                let word = if done { "goes on" } else { "does not go on" };
+                st.host.log(&format!("[VYB-SHOW] the set {word} from {} of {}", minutes(to), minutes(time / part)));
+                dj.place = if done { Place::Sent(to) } else { Place::Done };
+            }
+        }
+        Place::Sent(to) if playing_ms >= 30_000 => {
+            let time = f32_of(st, TIME, &dj.scene).unwrap_or(0.0);
+            st.host.log(&format!(
+                "[VYB-SHOW] 30 s after its start the set is at {} (from {})",
+                minutes(time),
+                minutes(to)
+            ));
+            dj.place = Place::Done;
+        }
+        _ => {}
+    }
 }
 
 fn create(st: &State, hash: u32) -> Option<Scene> {
@@ -200,7 +320,7 @@ fn load_dj(st: &State) -> Option<Scene> {
 fn keep_dj(st: &State, show: &mut Show, now: u64) -> bool {
     let running = show.phase == Phase::Party;
     let Some(dj) = &mut show.dj else {
-        show.dj = load_dj(st).map(|scene| Dj { scene, created: now, played: None });
+        show.dj = load_dj(st).map(|scene| Dj { scene, created: now, played: None, place: Place::Done });
         return show.dj.is_some();
     };
     match dj.played {
@@ -213,6 +333,10 @@ fn keep_dj(st: &State, show: &mut Show, now: u64) -> bool {
             var(st, &dj.scene, DJ_SET, set);
             call(st, PLAY, &[dj.scene.id]);
             dj.played = Some(now);
+            // the next sets of a visit follow on, so they start at their beginning
+            if !std::mem::replace(&mut show.visited, true) {
+                dj.place = Place::Any;
+            }
         }
         Some(at) if now - at >= 20_000 && !is(st, PLAYING, &dj.scene) => {
             show.dj_bad = if now - at < 60_000 { show.dj_bad + 1 } else { 0 };
@@ -221,6 +345,7 @@ fn keep_dj(st: &State, show: &mut Show, now: u64) -> bool {
                 drop_scene(st, dj.scene);
             }
         }
+        Some(at) => place(st, dj, now - at),
         _ => {}
     }
     show.dj_bad < 2
@@ -288,6 +413,7 @@ fn clear(st: &State, show: &mut Show) {
         call(st, MUSIC, &[MUSIC_STOP as u64]);
     }
     show.dj_bad = 0;
+    show.visited = false;
 }
 
 /// Called a few times a second; `want` = `OFF`, `PREPARE` or `PLAY_NOW`.
@@ -411,6 +537,33 @@ mod tests {
     #[test]
     fn lights_that_never_play_give_up() {
         assert_eq!(run(5_000, 0, 0, 400_000).last().unwrap().1, Phase::Failed);
+    }
+
+    #[test]
+    fn a_set_goes_on_from_anywhere_but_its_end() {
+        assert_eq!(somewhere(1200.0, 0.0), Some(0.0));
+        assert_eq!(somewhere(1200.0, 0.5), Some(450.0));
+        assert_eq!(somewhere(1200.0, 1.0), Some(900.0));
+        // not known yet, or not read right
+        for length in [0.0, -1.0, 60.0, 1e9, f32::NAN, f32::INFINITY] {
+            assert_eq!(somewhere(length, 0.5), None, "{length}");
+        }
+        assert!((0..1000).map(|_| chance()).all(|c| (0.0..1.0).contains(&c)));
+        assert_eq!(minutes(605.9), "10:05");
+    }
+
+    #[test]
+    fn fractions_pass_through_the_guarded_call() {
+        unsafe extern "win64" fn store(to: u64, v: f32, third: u64) {
+            unsafe { (to as *mut f32).write(v + third as f32) };
+        }
+        unsafe extern "win64" fn load(from: u64) -> f32 {
+            unsafe { (from as *const f32).read() }
+        }
+        let mut v = 0f32;
+        let at = (&raw mut v) as u64;
+        unsafe { give_f32(store as *const () as usize, at, 300.25f32.to_bits() as u64, 2) };
+        assert_eq!(unsafe { get_f32(load as *const () as usize, at) }, 302.25f32.to_bits() as u64);
     }
 
     #[test]

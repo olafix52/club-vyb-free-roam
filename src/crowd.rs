@@ -313,7 +313,7 @@ impl Crowd {
         }
         self.booth_at = if self.phase == Phase::Live { now + BOOTH_MS } else { now };
         for spot in &KEPT_EMPTY {
-            if let Some(h) = n.find(spot.kind, spot.at) {
+            if let Some(Some(h)) = n.find(spot.kind, spot.at) {
                 n.call(n.point_spawns, &[h[0], h[1], 0]);
                 n.call(n.point_active, &[h[0], h[1], 0]);
             }
@@ -337,30 +337,32 @@ impl Crowd {
 #[repr(C, align(16))]
 struct Aligned(Handle);
 
-fn handle(answer: Option<[u64; 4]>) -> Option<Handle> {
-    answer.map(|r| [r[0], r[1]]).filter(|h| *h != [0, 0])
+fn handle(answer: [u64; 4]) -> Option<Handle> {
+    Some([answer[0], answer[1]]).filter(|h| *h != [0, 0])
 }
 
 impl Game for Natives {
-    fn find(&self, kind: u32, at: [f32; 3]) -> Option<Handle> {
+    fn find(&self, kind: u32, at: [f32; 3]) -> Option<Option<Handle>> {
         let [xy, z] = xyz(at);
-        handle(self.call(self.point_find, &[xy, z, kind as u64, 0.3f32.to_bits() as u64, 0, 0]))
+        self.call(self.point_find, &[xy, z, kind as u64, 0.3f32.to_bits() as u64, 0, 0]).map(handle)
     }
 
     fn make(&self, p: &Point) -> Option<Handle> {
         let [xy, z] = xyz(p.at);
         let turn = p.turn.to_radians().to_bits() as u64;
-        let h = handle(self.call(self.point_make, &[0, 0, p.kind as u64, xy, z, turn, 0, 0, 1]))?;
-        self.call(self.point_active, &[h[0], h[1], 1]);
-        Some(h)
+        self.call(self.point_make, &[0, 0, p.kind as u64, xy, z, turn, 0, 0, 1]).and_then(handle)
     }
 
-    fn there(&self, point: &Handle) -> bool {
-        self.yes(self.point_there, point)
+    fn there(&self, point: &Handle) -> Option<bool> {
+        self.call(self.point_there, point).map(|r| r[0] & 0xff != 0)
     }
 
-    fn taken(&self, point: &Handle) -> bool {
-        handle(self.call(self.point_guest, point)).is_some()
+    fn taken(&self, point: &Handle) -> Option<bool> {
+        self.call(self.point_guest, point).map(|r| handle(r).is_some())
+    }
+
+    fn activate(&self, point: &Handle) {
+        self.call(self.point_active, &[point[0], point[1], 1]);
     }
 
     fn spawns(&self, point: &Handle, on: bool) {
